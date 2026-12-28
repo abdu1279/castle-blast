@@ -1,77 +1,13 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import '../game/arena_battle_engine.dart';
 import '../models/castle_models.dart';
 import '../services/sound_service.dart';
 import '../services/storage_service.dart';
-import '../widgets/castle_painter.dart';
-
-enum BattleEnemyType { infantry, armored, fast, heavy, siege, elite, boss }
-
-class BattleEnemy {
-  final BattleEnemyType type;
-  double x; // 0.12 .. 0.88 normalized width
-  double y; // 1.0 (bottom) -> 0.26 (castle gate)
-  double hp;
-  final double maxHp;
-  final double speed;
-  final double damage;
-  final double radius;
-  double attackCooldown = 0;
-  double hitFlash = 0;
-
-  BattleEnemy({
-    required this.type,
-    required this.x,
-    required this.y,
-    required this.hp,
-    required this.speed,
-    required this.damage,
-    required this.radius,
-  }) : maxHp = hp;
-
-  Color get color {
-    switch (type) {
-      case BattleEnemyType.infantry:
-        return const Color(0xFFEF4444);
-      case BattleEnemyType.armored:
-        return const Color(0xFF64748B);
-      case BattleEnemyType.fast:
-        return const Color(0xFFF59E0B);
-      case BattleEnemyType.heavy:
-        return const Color(0xFF7C3AED);
-      case BattleEnemyType.siege:
-        return const Color(0xFF92400E);
-      case BattleEnemyType.elite:
-        return const Color(0xFFEC4899);
-      case BattleEnemyType.boss:
-        return const Color(0xFFDC2626);
-    }
-  }
-}
-
-class BattleProjectile {
-  double x, y;
-  final double targetX, targetY;
-  final double damage;
-  final Color color;
-  final bool isFire;
-  double progress = 0;
-
-  BattleProjectile({
-    required this.x,
-    required this.y,
-    required this.targetX,
-    required this.targetY,
-    required this.damage,
-    required this.color,
-    this.isFire = false,
-  });
-}
+import '../widgets/arena_renderer.dart';
 
 class BattleScreen extends StatefulWidget {
-  final int wave;
-  const BattleScreen({super.key, required this.wave});
+  const BattleScreen({super.key});
 
   @override
   State<BattleScreen> createState() => _BattleScreenState();
@@ -79,546 +15,618 @@ class BattleScreen extends StatefulWidget {
 
 class _BattleScreenState extends State<BattleScreen>
     with SingleTickerProviderStateMixin {
+  late ArenaBattleEngine _engine;
   late Ticker _ticker;
   Duration _last = Duration.zero;
-  final math.Random _rng = math.Random();
+  final GlobalKey _arenaKey = GlobalKey();
 
-  late PlayerProgress _prog;
-  double _castleHp = 400;
-  double _castleMaxHp = 400;
-  double _castleFlash = 0;
-  double _time = 0;
-  double _fireCooldown = 0;
-  double _volleyCooldown = 0;
-  double _repairCooldown = 0;
-
-  final List<BattleEnemyType> _spawnQueue = [];
-  double _spawnTimer = 0.6;
-  final List<BattleEnemy> _enemies = [];
-  final List<BattleProjectile> _projectiles = [];
-
-  int _kills = 0;
-  int _totalEnemies = 0;
-  bool _battleEnded = false;
-  bool _victory = false;
-  int _earnedCoins = 0;
+  int? _selectedHandIndex;
+  Offset? _dragNormalizedPos;
+  bool _resultRecorded = false;
+  int _earnedGold = 0;
+  int _trophyDelta = 0;
+  BattleChest? _earnedChest;
 
   @override
   void initState() {
     super.initState();
-    _prog = StorageService.instance.progress;
-    _castleMaxHp = _prog.totalCastleMaxHp;
-    _castleHp = _castleMaxHp;
-    _buildWaveQueue(widget.wave);
-    _totalEnemies = _spawnQueue.length;
-    _ticker = createTicker(_tick)..start();
+    _engine = ArenaBattleEngine(StorageService.instance.progress);
+    _engine.addListener(_onEngineUpdate);
+    _ticker = createTicker(_onTick)..start();
   }
 
-  void _buildWaveQueue(int w) {
-    final baseCount = 6 + w * 2;
-    for (int i = 0; i < baseCount; i++) {
-      if (w >= 6 && i % 6 == 0) {
-        _spawnQueue.add(BattleEnemyType.elite);
-      } else if (w >= 4 && i % 5 == 0) {
-        _spawnQueue.add(BattleEnemyType.siege);
-      } else if (w >= 3 && i % 4 == 0) {
-        _spawnQueue.add(BattleEnemyType.heavy);
-      } else if (w >= 2 && i % 3 == 0) {
-        _spawnQueue.add(BattleEnemyType.fast);
-      } else if (i % 2 == 0) {
-        _spawnQueue.add(BattleEnemyType.armored);
-      } else {
-        _spawnQueue.add(BattleEnemyType.infantry);
-      }
+  void _onEngineUpdate() {
+    if (_engine.battleEnded && !_resultRecorded) {
+      _recordResult();
     }
-    if (w % 5 == 0) {
-      _spawnQueue.add(BattleEnemyType.boss);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _recordResult() async {
+    _resultRecorded = true;
+    final (gold, delta, chest) = await StorageService.instance.recordBattleResult(
+      victory: _engine.playerWon,
+      playerCrowns: _engine.playerCrowns,
+      enemyCrowns: _engine.enemyCrowns,
+    );
+    if (mounted) {
+      setState(() {
+        _earnedGold = gold;
+        _trophyDelta = delta;
+        _earnedChest = chest;
+      });
     }
   }
 
-  BattleEnemy _createEnemy(BattleEnemyType type) {
-    final w = widget.wave;
-    final scale = 1.0 + (w - 1) * 0.22;
-    final x = 0.16 + _rng.nextDouble() * 0.68;
-    switch (type) {
-      case BattleEnemyType.infantry:
-        return BattleEnemy(type: type, x: x, y: 0.96, hp: 45 * scale, speed: 0.085, damage: 10 * scale, radius: 13);
-      case BattleEnemyType.armored:
-        return BattleEnemy(type: type, x: x, y: 0.96, hp: 95 * scale, speed: 0.062, damage: 14 * scale, radius: 15);
-      case BattleEnemyType.fast:
-        return BattleEnemy(type: type, x: x, y: 0.96, hp: 38 * scale, speed: 0.14, damage: 9 * scale, radius: 12);
-      case BattleEnemyType.heavy:
-        return BattleEnemy(type: type, x: x, y: 0.96, hp: 165 * scale, speed: 0.048, damage: 22 * scale, radius: 18);
-      case BattleEnemyType.siege:
-        return BattleEnemy(type: type, x: x, y: 0.96, hp: 230 * scale, speed: 0.036, damage: 34 * scale, radius: 22);
-      case BattleEnemyType.elite:
-        return BattleEnemy(type: type, x: x, y: 0.96, hp: 190 * scale, speed: 0.09, damage: 25 * scale, radius: 17);
-      case BattleEnemyType.boss:
-        return BattleEnemy(type: type, x: 0.5, y: 0.96, hp: 620 * scale, speed: 0.032, damage: 52 * scale, radius: 30);
-    }
-  }
-
-  void _triggerVolley() {
-    if (_battleEnded || _volleyCooldown > 0 || _enemies.isEmpty) return;
-    _volleyCooldown = 8.0;
-    SoundService.instance.playSfx('sfx_arrow.wav', scale: 1.1);
-    final dmg = _prog.volleyDamage;
-    for (final e in _enemies) {
-      _projectiles.add(BattleProjectile(
-        x: 0.5,
-        y: 0.24,
-        targetX: e.x,
-        targetY: e.y,
-        damage: dmg,
-        color: const Color(0xFFFF6D00),
-        isFire: true,
-      ));
-    }
-  }
-
-  void _triggerRepair() {
-    if (_battleEnded || _repairCooldown > 0) return;
-    _repairCooldown = 10.0;
-    SoundService.instance.playSfx('sfx_upgrade.wav', scale: 0.8);
-    _castleHp = (_castleHp + _castleMaxHp * 0.18).clamp(0, _castleMaxHp);
-  }
-
-  void _tick(Duration elapsed) {
+  void _onTick(Duration elapsed) {
     final dt = _last == Duration.zero
         ? 0.016
-        : ((elapsed - _last).inMicroseconds / 1000000.0).clamp(0.0, 0.05);
+        : (elapsed - _last).inMicroseconds / 1000000.0;
     _last = elapsed;
-    if (_battleEnded) return;
-
-    _time += dt;
-    if (_castleFlash > 0) _castleFlash -= dt;
-    if (_volleyCooldown > 0) _volleyCooldown = math.max(0, _volleyCooldown - dt);
-    if (_repairCooldown > 0) _repairCooldown = math.max(0, _repairCooldown - dt);
-
-    // Passive castle wall repair
-    if (_castleHp < _castleMaxHp) {
-      _castleHp = (_castleHp + _prog.repairPerSecond * dt).clamp(0, _castleMaxHp);
-    }
-
-    // Spawn enemies
-    if (_spawnQueue.isNotEmpty) {
-      _spawnTimer -= dt;
-      if (_spawnTimer <= 0) {
-        _enemies.add(_createEnemy(_spawnQueue.removeAt(0)));
-        _spawnTimer = (1.15 - widget.wave * 0.03).clamp(0.42, 1.15);
-      }
-    }
-
-    // Automatic Castle Archers & Towers firing
-    _fireCooldown -= dt;
-    if (_fireCooldown <= 0 && _enemies.isNotEmpty) {
-      _fireCooldown = (0.78 / _prog.attackSpeedMultiplier).clamp(0.18, 0.8);
-      final sorted = [..._enemies]..sort((a, b) => a.y.compareTo(b.y));
-      final shots = (_prog.defenderCount / 2).ceil().clamp(1, 4);
-      final dmgPerShot = _prog.totalAttackPower / math.max(1, shots * 0.65);
-      for (int i = 0; i < math.min(shots, sorted.length); i++) {
-        final target = sorted[i];
-        final startX = 0.25 + (i / math.max(1, shots)) * 0.5;
-        _projectiles.add(BattleProjectile(
-          x: startX,
-          y: 0.25,
-          targetX: target.x,
-          targetY: target.y,
-          damage: dmgPerShot,
-          color: const Color(0xFFFDE047),
-        ));
-      }
-      SoundService.instance.playSfx('sfx_arrow.wav', scale: 0.4);
-    }
-
-    // Update projectiles
-    for (int i = _projectiles.length - 1; i >= 0; i--) {
-      final p = _projectiles[i];
-      p.progress += dt * 3.4;
-      if (p.progress >= 1.0) {
-        // Apply splash/direct hit
-        for (final e in _enemies) {
-          final dist = math.sqrt(math.pow(e.x - p.targetX, 2) + math.pow(e.y - p.targetY, 2));
-          if (dist < (p.isFire ? 0.14 : 0.08)) {
-            e.hp -= p.damage;
-            e.hitFlash = 0.12;
-            if (!p.isFire) break;
-          }
-        }
-        SoundService.instance.playSfx('sfx_hit.wav', scale: 0.35);
-        _projectiles.removeAt(i);
-      }
-    }
-
-    // Update enemies
-    final reduction = 1.0 - (_prog.armorReductionPct / 100.0);
-    for (int i = _enemies.length - 1; i >= 0; i--) {
-      final e = _enemies[i];
-      if (e.hitFlash > 0) e.hitFlash -= dt;
-      if (e.hp <= 0) {
-        _enemies.removeAt(i);
-        _kills++;
-        continue;
-      }
-      if (e.y > 0.30) {
-        e.y -= e.speed * dt;
-      } else {
-        e.attackCooldown -= dt;
-        if (e.attackCooldown <= 0) {
-          e.attackCooldown = 1.15;
-          _castleHp = (_castleHp - e.damage * reduction).clamp(0, _castleMaxHp);
-          _castleFlash = 0.16;
-          SoundService.instance.playSfx('sfx_castle_hit.wav', scale: 0.55);
-        }
-      }
-    }
-
-    // Check defeat / victory
-    if (_castleHp <= 0) {
-      _finishBattle(won: false);
-    } else if (_spawnQueue.isEmpty && _enemies.isEmpty) {
-      _finishBattle(won: true);
-    }
-
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _finishBattle({required bool won}) async {
-    if (_battleEnded) return;
-    _battleEnded = true;
-    _victory = won;
-    if (won) {
-      final raw = 120 + widget.wave * 55 + (widget.wave % 5 == 0 ? 250 : 0);
-      final champBonus = _prog.isCardUnlocked('royal_champion') ? 1.25 : 1.0;
-      _earnedCoins = (raw * _prog.incomeMultiplier * champBonus).round();
-      await StorageService.instance
-          .awardBattleVictory(wave: widget.wave, rawCoins: raw);
-      SoundService.instance.playSfx('sfx_victory.wav');
-    } else {
-      SoundService.instance.playSfx('sfx_defeat.wav');
-    }
-    if (mounted) setState(() {});
+    _engine.update(dt);
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _engine.removeListener(_onEngineUpdate);
+    _engine.dispose();
     super.dispose();
+  }
+
+  Offset? _globalToArenaNormalized(Offset globalPos) {
+    final box = _arenaKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return null;
+    final local = box.globalToLocal(globalPos);
+    if (local.dx < 0 ||
+        local.dy < 0 ||
+        local.dx > box.size.width ||
+        local.dy > box.size.height) {
+      return null;
+    }
+    return Offset(local.dx / box.size.width, local.dy / box.size.height);
+  }
+
+  void _onArenaTapDown(TapDownDetails details) {
+    if (_selectedHandIndex == null || _engine.battleEnded) return;
+    final norm = _globalToArenaNormalized(details.globalPosition);
+    if (norm == null) return;
+    if (_engine.deployPlayerCard(_selectedHandIndex!, norm.dx, norm.dy)) {
+      setState(() {
+        _selectedHandIndex = null;
+        _dragNormalizedPos = null;
+      });
+    }
+  }
+
+  String _formatTimer(double seconds) {
+    final total = seconds.ceil().clamp(0, 999);
+    final m = total ~/ 60;
+    final s = total % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final kingdom = _prog.currentKingdom;
+    final kingdom = StorageService.instance.progress.currentKingdom;
+    final selectedCard = (_selectedHandIndex != null &&
+            _selectedHandIndex! < _engine.hand.length)
+        ? _engine.cardById(_engine.hand[_selectedHandIndex!])
+        : null;
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: const Color(0xFF0A1120),
+        backgroundColor: const Color(0xFF090F1D),
         body: Stack(
           fit: StackFit.expand,
           children: [
-            // Kingdom backdrop
-            Image.asset(kingdom.bgAsset, fit: BoxFit.cover),
-            Container(color: Colors.black.withValues(alpha: 0.42)),
-
-            // Animated Battlefield Canvas (Castle + Enemies + Arrows)
-            CustomPaint(
-              painter: _BattlefieldPainter(
-                castleLevel: _prog.castleLevel,
-                kingdom: kingdom,
-                time: _time,
-                defenderCount: _prog.defenderCount,
-                castleFlash: _castleFlash > 0,
-                enemies: _enemies,
-                projectiles: _projectiles,
-              ),
-            ),
-
-            // Top Battle HUD
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    Row(
+            Column(
+              children: [
+                // Top Battle HUD (Timer, Crowns, Exit)
+                SafeArea(
+                  bottom: false,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 6),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF0E172A),
+                      border: Border(
+                        bottom: BorderSide(color: Color(0xFFFBBF24), width: 1.5),
+                      ),
+                    ),
+                    child: Row(
                       children: [
                         IconButton(
-                          icon: const Icon(Icons.close_rounded, color: Colors.white),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          icon: const Icon(Icons.flag_rounded,
+                              color: Colors.white60, size: 22),
                           onPressed: () => Navigator.of(context).pop(),
                         ),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.65),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: const Color(0xFFFBBF24)),
+                        const SizedBox(width: 10),
+                        // Player Crowns
+                        _crownBadge('أنت', _engine.playerCrowns,
+                            const Color(0xFF38BDF8)),
+                        const Spacer(),
+                        // Timer + Double Elixir Badge
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: _engine.isDoubleElixir()
+                                ? const Color(0xFF7E22CE)
+                                : const Color(0xFF1E293B),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _engine.isDoubleElixir()
+                                  ? const Color(0xFFE879F9)
+                                  : Colors.white24,
                             ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      widget.wave % 5 == 0
-                                          ? 'موجة الزعيم #${widget.wave}'
-                                          : 'الموجة #${widget.wave}',
-                                      style: const TextStyle(
-                                        color: Color(0xFFFBBF24),
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                _formatTimer(_engine.timeLeft),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              if (_engine.isDoubleElixir()) ...[
+                                const SizedBox(width: 5),
+                                const Text('×2',
+                                    style: TextStyle(
+                                        color: Color(0xFFFDE047),
                                         fontWeight: FontWeight.w900,
-                                        fontSize: 14,
+                                        fontSize: 12)),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const Spacer(),
+                        // Enemy Crowns
+                        _crownBadge('الخصم', _engine.enemyCrowns,
+                            const Color(0xFFEF4444)),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Center Real-Time 3D Fantasy Battle Arena
+                Expanded(
+                  child: GestureDetector(
+                    onTapDown: _onArenaTapDown,
+                    child: Stack(
+                      key: _arenaKey,
+                      fit: StackFit.expand,
+                      children: [
+                        Image.asset(kingdom.arenaMapAsset, fit: BoxFit.cover),
+                        CustomPaint(
+                          painter: ArenaRenderer(
+                            engine: _engine,
+                            selectedCard: selectedCard,
+                            dragNormalizedPos: _dragNormalizedPos,
+                          ),
+                        ),
+
+                        // Dynamic In-Battle Announcement Banner
+                        if (_engine.announcementAr != null)
+                          Positioned(
+                            top: 14,
+                            left: 24,
+                            right: 24,
+                            child: Center(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.78),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                      color: const Color(0xFFFBBF24),
+                                      width: 1.5),
+                                ),
+                                child: Text(
+                                  _engine.announcementAr!,
+                                  style: const TextStyle(
+                                    color: Color(0xFFFDE047),
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Bottom Battle Dock: 4-Card Hand + Next + Elixir Bar
+                Container(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF0E172A),
+                    border: Border(
+                      top: BorderSide(color: Color(0xFFFBBF24), width: 2),
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // 4 Cards + Next preview
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            ...List.generate(_engine.hand.length, (i) {
+                              final card = _engine.cardById(_engine.hand[i]);
+                              final canPlay =
+                                  _engine.playerElixir >= card.elixirCost;
+                              final isSel = _selectedHandIndex == i;
+                              return Expanded(
+                                child: Listener(
+                                  onPointerDown: (_) {
+                                    if (!canPlay) return;
+                                    SoundService.instance
+                                        .playSfx('sfx_click.wav', scale: 0.6);
+                                    setState(() => _selectedHandIndex = i);
+                                  },
+                                  onPointerMove: (e) {
+                                    if (_selectedHandIndex != i) return;
+                                    setState(() {
+                                      _dragNormalizedPos =
+                                          _globalToArenaNormalized(e.position);
+                                    });
+                                  },
+                                  onPointerUp: (e) {
+                                    if (_selectedHandIndex != i) return;
+                                    final norm =
+                                        _globalToArenaNormalized(e.position);
+                                    if (norm != null) {
+                                      if (_engine.deployPlayerCard(
+                                          i, norm.dx, norm.dy)) {
+                                        _selectedHandIndex = null;
+                                      }
+                                    }
+                                    setState(() => _dragNormalizedPos = null);
+                                  },
+                                  child: AnimatedContainer(
+                                    duration:
+                                        const Duration(milliseconds: 120),
+                                    height: isSel ? 94 : 84,
+                                    margin: const EdgeInsets.symmetric(
+                                        horizontal: 3),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: isSel
+                                            ? const Color(0xFFFDE047)
+                                            : (canPlay
+                                                ? card.rarityColor
+                                                : Colors.white12),
+                                        width: isSel ? 2.6 : 1.6,
+                                      ),
+                                      boxShadow: isSel
+                                          ? [
+                                              BoxShadow(
+                                                color: const Color(0xFFFBBF24)
+                                                    .withValues(alpha: 0.55),
+                                                blurRadius: 10,
+                                              )
+                                            ]
+                                          : null,
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          Image.asset(card.portraitAsset,
+                                              fit: BoxFit.cover),
+                                          if (!canPlay)
+                                            Container(
+                                                color: Colors.black
+                                                    .withValues(alpha: 0.62)),
+                                          // Elixir cost droplet
+                                          Positioned(
+                                            top: 3,
+                                            right: 3,
+                                            child: Container(
+                                              width: 22,
+                                              height: 22,
+                                              alignment: Alignment.center,
+                                              decoration: const BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: Color(0xFF9333EA),
+                                              ),
+                                              child: Text(
+                                                '${card.elixirCost}',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w900,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          // Card Arabic short name
+                                          Positioned(
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 0,
+                                            child: Container(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.72),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 2),
+                                              child: Text(
+                                                card.nameAr,
+                                                textAlign: TextAlign.center,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    Text(
-                                      'الأعداء: $_kills / $_totalEnemies',
-                                      style: const TextStyle(
-                                          color: Colors.white70, fontSize: 12),
+                                  ),
+                                ),
+                              );
+                            }),
+                            // Next Card mini preview
+                            Container(
+                              width: 44,
+                              height: 60,
+                              margin: const EdgeInsets.only(right: 4),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.white24),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(7),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Image.asset(
+                                      _engine
+                                          .cardById(_engine.nextCardId)
+                                          .portraitAsset,
+                                      fit: BoxFit.cover,
+                                    ),
+                                    Container(
+                                      color: Colors.black.withValues(alpha: 0.4),
+                                      alignment: Alignment.bottomCenter,
+                                      child: const Text(
+                                        'التالي',
+                                        style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.bold),
+                                      ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 6),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: LinearProgressIndicator(
-                                    value: (_castleHp / _castleMaxHp)
-                                        .clamp(0.0, 1.0),
-                                    minHeight: 10,
-                                    backgroundColor: Colors.white12,
-                                    valueColor: const AlwaysStoppedAnimation(
-                                        Color(0xFF22C55E)),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'صحة القلعة: ${_castleHp.round()} / ${_castleMaxHp.round()}',
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 11),
-                                ),
-                              ],
+                              ),
                             ),
-                          ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 8),
+
+                        // Glowing Purple Elixir Bar (0..10)
+                        Row(
+                          children: [
+                            Container(
+                              width: 32,
+                              height: 26,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF9333EA),
+                                borderRadius: BorderRadius.circular(8),
+                                border:
+                                    Border.all(color: const Color(0xFFE879F9)),
+                              ),
+                              child: Text(
+                                '${_engine.playerElixir.floor()}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: LinearProgressIndicator(
+                                  value: (_engine.playerElixir /
+                                          ArenaBattleEngine.maxElixir)
+                                      .clamp(0.0, 1.0),
+                                  minHeight: 16,
+                                  backgroundColor: const Color(0xFF1E1B4B),
+                                  valueColor: const AlwaysStoppedAnimation(
+                                      Color(0xFFC026D3)),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                    const Spacer(),
-                    // Active Tactical Ability Buttons
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _abilityBtn(
-                          label: _volleyCooldown > 0
-                              ? 'وابل النار (${_volleyCooldown.ceil()}ث)'
-                              : 'وابل النار!',
-                          icon: Icons.local_fire_department_rounded,
-                          color: const Color(0xFFFF6D00),
-                          ready: _volleyCooldown <= 0,
-                          onTap: _triggerVolley,
-                        ),
-                        const SizedBox(width: 12),
-                        _abilityBtn(
-                          label: _repairCooldown > 0
-                              ? 'إصلاح (${_repairCooldown.ceil()}ث)'
-                              : 'إصلاح السور',
-                          icon: Icons.build_circle_rounded,
-                          color: const Color(0xFF22C55E),
-                          ready: _repairCooldown <= 0,
-                          onTap: _triggerRepair,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
 
-            // Victory / Defeat Modal
-            if (_battleEnded)
-              Container(
-                color: Colors.black.withValues(alpha: 0.8),
-                alignment: Alignment.center,
-                child: Container(
-                  width: 310,
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF111C33),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: _victory
-                          ? const Color(0xFFFBBF24)
-                          : const Color(0xFFEF4444),
-                      width: 2,
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _victory
-                            ? Icons.emoji_events_rounded
-                            : Icons.shield_outlined,
-                        color: _victory
-                            ? const Color(0xFFFBBF24)
-                            : const Color(0xFFEF4444),
-                        size: 56,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        _victory ? 'نصر عظيم!' : 'تعرّضت القلعة للهزيمة',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _victory
-                            ? 'دحرت الموجة #${widget.wave} وربحت +$_earnedCoins ذهب!'
-                            : 'طوّر الأسوار والرماة أو العب لغز المكعبات لجمع الذهب ثم عد أقوى!',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            color: Colors.white70, fontSize: 14),
-                      ),
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFFBBF24),
-                            foregroundColor: Colors.black,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.castle_rounded),
-                          label: const Text('العودة إلى القلعة',
-                              style: TextStyle(fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            // Victory / Defeat Results Overlay
+            if (_engine.battleEnded) _buildResultModal(),
           ],
         ),
       ),
     );
   }
 
-  Widget _abilityBtn({
-    required String label,
-    required IconData icon,
-    required Color color,
-    required bool ready,
-    required VoidCallback onTap,
-  }) {
-    return ElevatedButton.icon(
-      style: ElevatedButton.styleFrom(
-        backgroundColor:
-            ready ? color : const Color(0xFF1E293B).withValues(alpha: 0.85),
-        foregroundColor: ready ? Colors.white : Colors.white54,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      ),
-      onPressed: ready ? onTap : null,
-      icon: Icon(icon),
-      label: Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+  Widget _crownBadge(String label, int crowns, Color color) {
+    return Row(
+      children: [
+        Text(label,
+            style: TextStyle(
+                color: color, fontWeight: FontWeight.bold, fontSize: 12)),
+        const SizedBox(width: 4),
+        ...List.generate(
+          3,
+          (i) => Icon(
+            Icons.workspace_premium_rounded,
+            size: 16,
+            color: i < crowns ? const Color(0xFFFBBF24) : Colors.white12,
+          ),
+        ),
+      ],
     );
   }
-}
 
-class _BattlefieldPainter extends CustomPainter {
-  final int castleLevel;
-  final KingdomDef kingdom;
-  final double time;
-  final int defenderCount;
-  final bool castleFlash;
-  final List<BattleEnemy> enemies;
-  final List<BattleProjectile> projectiles;
-
-  _BattlefieldPainter({
-    required this.castleLevel,
-    required this.kingdom,
-    required this.time,
-    required this.defenderCount,
-    required this.castleFlash,
-    required this.enemies,
-    required this.projectiles,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Draw evolving Castle at top-center
-    canvas.save();
-    canvas.translate(size.width * 0.1, size.height * 0.08);
-    CastlePainter(
-      castleLevel: castleLevel,
-      kingdom: kingdom,
-      animTime: time,
-      defenderCount: defenderCount,
-      damageFlash: castleFlash,
-    ).paint(canvas, Size(size.width * 0.8, size.height * 0.25));
-    canvas.restore();
-
-    // Draw enemies approaching
-    for (final e in enemies) {
-      final px = e.x * size.width;
-      final py = e.y * size.height;
-      final bob = math.sin(time * 9 + px) * 2.5;
-
-      // Ground shadow
-      canvas.drawOval(
-        Rect.fromCenter(
-            center: Offset(px, py + e.radius * 0.85),
-            width: e.radius * 1.8,
-            height: e.radius * 0.5),
-        Paint()..color = Colors.black45,
-      );
-
-      // Enemy body
-      final bodyPaint =
-          Paint()..color = e.hitFlash > 0 ? Colors.white : e.color;
-      canvas.drawCircle(Offset(px, py + bob), e.radius, bodyPaint);
-      canvas.drawCircle(
-        Offset(px, py + bob),
-        e.radius,
-        Paint()
-          ..color = e.type == BattleEnemyType.boss
-              ? const Color(0xFFFBBF24)
-              : Colors.black54
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = e.type == BattleEnemyType.boss ? 3 : 1.5,
-      );
-
-      // HP Bar
-      final bw = e.radius * 2.2;
-      final bx = px - bw / 2;
-      final by = py - e.radius - 10;
-      canvas.drawRect(Rect.fromLTWH(bx, by, bw, 4), Paint()..color = Colors.black87);
-      canvas.drawRect(
-        Rect.fromLTWH(bx, by, bw * (e.hp / e.maxHp).clamp(0.0, 1.0), 4),
-        Paint()..color = const Color(0xFF22C55E),
-      );
-    }
-
-    // Draw flying arrows / fireballs
-    for (final p in projectiles) {
-      final cx = (p.x + (p.targetX - p.x) * p.progress) * size.width;
-      final cy = (p.y + (p.targetY - p.y) * p.progress) * size.height -
-          math.sin(p.progress * math.pi) * 28;
-      if (p.isFire) {
-        canvas.drawCircle(
-          Offset(cx, cy),
-          8,
-          Paint()
-            ..color = const Color(0xFFFF6D00).withValues(alpha: 0.7)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-        );
-      }
-      canvas.drawCircle(Offset(cx, cy), p.isFire ? 4.5 : 3.2, Paint()..color = p.color);
-    }
+  Widget _buildResultModal() {
+    final won = _engine.playerWon;
+    return Container(
+      color: Colors.black.withValues(alpha: 0.82),
+      alignment: Alignment.center,
+      child: Container(
+        width: 320,
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF1E293B), Color(0xFF0B1120)],
+          ),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: won ? const Color(0xFFFBBF24) : const Color(0xFFEF4444),
+            width: 2.5,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(
+                3,
+                (i) => Icon(
+                  Icons.workspace_premium_rounded,
+                  size: 46,
+                  color: i < _engine.playerCrowns
+                      ? const Color(0xFFFBBF24)
+                      : Colors.white12,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              won ? 'نصر ملكي!' : 'هزيمة في المعركة',
+              style: TextStyle(
+                color: won ? const Color(0xFFFBBF24) : const Color(0xFFF87171),
+                fontSize: 24,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'النتيجة: ${_engine.playerCrowns} - ${_engine.enemyCrowns} تيجان',
+              style: const TextStyle(color: Colors.white70, fontSize: 14),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _rewardPill(Icons.monetization_on, '+$_earnedGold',
+                    const Color(0xFFFBBF24)),
+                _rewardPill(
+                  Icons.emoji_events_rounded,
+                  _trophyDelta >= 0 ? '+$_trophyDelta' : '$_trophyDelta',
+                  _trophyDelta >= 0
+                      ? const Color(0xFF4ADE80)
+                      : const Color(0xFFF87171),
+                ),
+              ],
+            ),
+            if (_earnedChest != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: _earnedChest!.color.withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _earnedChest!.color),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.inventory_2_rounded, color: _earnedChest!.color),
+                    const SizedBox(width: 8),
+                    Text(
+                      'حصلت على ${_earnedChest!.nameAr}!',
+                      style: const TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFFBBF24),
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.castle_rounded),
+                label: const Text('العودة إلى المملكة',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
-  @override
-  bool shouldRepaint(covariant _BattlefieldPainter oldDelegate) => true;
+  Widget _rewardPill(IconData icon, String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(width: 6),
+          Text(text,
+              style: TextStyle(
+                  color: color, fontWeight: FontWeight.w900, fontSize: 15)),
+        ],
+      ),
+    );
+  }
 }

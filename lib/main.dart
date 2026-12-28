@@ -86,7 +86,7 @@ class _SplashScreenState extends State<_SplashScreen> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'ابنِ قلعتك • فجّر المكعبات • دافع عن مملكتك',
+              'ابنِ قلعتك • انشر جيشك • اسحق مملكة الخصم',
               style: TextStyle(color: Colors.white70, fontSize: 13.5),
             ),
           ],

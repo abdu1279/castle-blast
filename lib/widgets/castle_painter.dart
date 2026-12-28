@@ -4,7 +4,7 @@ import '../models/castle_models.dart';
 
 class CastlePainter extends CustomPainter {
   final int castleLevel;
-  final KingdomDef kingdom;
+  final ArenaKingdomDef kingdom;
   final double animTime;
   final int defenderCount;
   final bool damageFlash;

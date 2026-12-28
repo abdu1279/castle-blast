@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import '../models/castle_models.dart';
 import '../services/sound_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/castle_painter.dart';
 import 'battle_screen.dart';
-import 'block_blast_screen.dart';
 import 'characters_screen.dart';
 import 'kingdoms_screen.dart';
 import 'upgrades_screen.dart';
@@ -36,6 +36,91 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
+  Future<void> _openChest(BattleChest chest) async {
+    final res = await StorageService.instance.openChest(chest.id);
+    if (res == null || !mounted) return;
+    showDialog(
+      context: context,
+      builder: (_) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF111C33),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: chest.color, width: 2),
+          ),
+          title: Row(
+            children: [
+              Icon(Icons.inventory_2_rounded, color: chest.color, size: 28),
+              const SizedBox(width: 8),
+              Text('فتح ${chest.nameAr}!',
+                  style: TextStyle(
+                      color: chest.color, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('الذهب: +${res.gold}',
+                  style: const TextStyle(
+                      color: Color(0xFFFBBF24),
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold)),
+              Text('الجواهر: +${res.gems}',
+                  style: const TextStyle(
+                      color: Color(0xFF38BDF8),
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold)),
+              const Divider(color: Colors.white12, height: 18),
+              const Text('البطاقات المكتسبة:',
+                  style: TextStyle(color: Colors.white70, fontSize: 13)),
+              const SizedBox(height: 6),
+              ...res.cardsAwarded.entries.map((e) {
+                final card = kBattleCards.firstWhere((c) => c.id == e.key,
+                    orElse: () => kBattleCards.first);
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: Image.asset(card.portraitAsset,
+                            width: 30, height: 30, fit: BoxFit.cover),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(card.nameAr,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold)),
+                      ),
+                      Text('×${e.value}',
+                          style: TextStyle(
+                              color: card.rarityColor,
+                              fontWeight: FontWeight.w900)),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFBBF24),
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('استلام',
+                  style: TextStyle(fontWeight: FontWeight.w900)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showDailyRewardDialog() async {
     final storage = StorageService.instance;
     if (!storage.canClaimDailyReward) {
@@ -59,11 +144,11 @@ class _HomeScreenState extends State<HomeScreen>
             borderRadius: BorderRadius.circular(18),
             side: const BorderSide(color: Color(0xFFFBBF24), width: 1.8),
           ),
-          title: const Text('مكافأة اليوم!',
+          title: const Text('مكافأة الملك اليومية!',
               style: TextStyle(
                   color: Color(0xFFFBBF24), fontWeight: FontWeight.w900)),
           content: Text(
-            'حصلت على +$reward عملة ذهبية و +5 جواهر!\nسلسلة الدخول: ${storage.progress.dailyStreak} يوم.',
+            'حصلت على +$reward ذهب و +8 جواهر!\nسلسلة الدخول: ${storage.progress.dailyStreak} يوم.',
             style: const TextStyle(color: Colors.white),
           ),
           actions: [
@@ -155,7 +240,7 @@ class _HomeScreenState extends State<HomeScreen>
             body: Stack(
               fit: StackFit.expand,
               children: [
-                // 9:16 Kingdom Environment Backdrop
+                // 9:16 3D Kingdom Backdrop
                 Image.asset(kingdom.bgAsset, fit: BoxFit.cover),
                 Container(
                   decoration: BoxDecoration(
@@ -163,9 +248,9 @@ class _HomeScreenState extends State<HomeScreen>
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Colors.black.withValues(alpha: 0.62),
-                        Colors.black.withValues(alpha: 0.12),
-                        Colors.black.withValues(alpha: 0.85),
+                        Colors.black.withValues(alpha: 0.68),
+                        Colors.black.withValues(alpha: 0.14),
+                        Colors.black.withValues(alpha: 0.90),
                       ],
                     ),
                   ),
@@ -174,12 +259,11 @@ class _HomeScreenState extends State<HomeScreen>
                 SafeArea(
                   child: Column(
                     children: [
-                      // Top Header: Castle Blast Logo + Coins + Settings
+                      // Header: Castle Blast + Trophies + Daily Gift + Audio
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
                         child: Row(
                           children: [
-                            // Castle Blast brand badge
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -191,20 +275,18 @@ class _HomeScreenState extends State<HomeScreen>
                                     fontWeight: FontWeight.w900,
                                     letterSpacing: 1.0,
                                     shadows: [
-                                      Shadow(
-                                          color: Colors.black, blurRadius: 8),
+                                      Shadow(color: Colors.black, blurRadius: 8),
                                     ],
                                   ),
                                 ),
                                 Text(
-                                  '${kingdom.nameAr} • مستوى القلعة ${prog.castleLevel}',
+                                  'الساحة ${kingdom.id}: ${kingdom.nameAr} • قلعة Lv.${prog.castleLevel}',
                                   style: const TextStyle(
                                       color: Colors.white70, fontSize: 11.5),
                                 ),
                               ],
                             ),
                             const Spacer(),
-                            // Daily reward icon
                             IconButton(
                               onPressed: _showDailyRewardDialog,
                               icon: Badge(
@@ -223,99 +305,174 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
 
-                      // Economy & Level Strip
+                      // Gold, Trophies, Gems Strip
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         child: Row(
                           children: [
-                            _topPill(Icons.monetization_on, '${prog.coins}',
+                            _topPill(Icons.monetization_on, '${prog.gold}',
                                 const Color(0xFFFBBF24)),
                             const SizedBox(width: 8),
-                            _topPill(Icons.trending_up_rounded,
-                                '×${prog.incomeMultiplier}', const Color(0xFF4ADE80)),
+                            _topPill(Icons.emoji_events_rounded,
+                                '${prog.trophies}', const Color(0xFF4ADE80)),
                             const SizedBox(width: 8),
-                            _topPill(Icons.military_tech_rounded,
-                                'Lv.${prog.playerLevel}', const Color(0xFF38BDF8)),
+                            _topPill(Icons.diamond_rounded, '${prog.gems}',
+                                const Color(0xFF38BDF8)),
                           ],
                         ),
                       ),
 
-                      // Visual Centerpiece: Animated Evolving Castle
+                      // Animated Castle Centerpiece
                       Expanded(
                         child: Center(
                           child: SizedBox(
-                            width: 310,
-                            height: 270,
+                            width: 280,
+                            height: 230,
                             child: CustomPaint(
                               painter: CastlePainter(
                                 castleLevel: prog.castleLevel,
                                 kingdom: kingdom,
                                 animTime: _animTime,
-                                defenderCount: prog.defenderCount,
+                                defenderCount: prog.activeDeck.length.clamp(2, 6),
                               ),
                             ),
                           ),
                         ),
                       ),
 
-                      // Primary Action Buttons (Block Blast + Castle Battle)
+                      // 4 Battle Chest Slots
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
                         child: Row(
-                          children: [
-                            Expanded(
-                              child: _primaryCta(
-                                title: 'لغز المكعبات',
-                                subtitle: 'اكسب الذهب (×${prog.incomeMultiplier})',
-                                icon: Icons.grid_view_rounded,
-                                colors: const [
-                                  Color(0xFF2563EB),
-                                  Color(0xFF1D4ED8)
-                                ],
-                                onTap: () {
-                                  SoundService.instance.playSfx('sfx_click.wav');
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                        builder: (_) =>
-                                            const BlockBlastScreen()),
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _primaryCta(
-                                title: 'دافع عن القلعة',
-                                subtitle: 'الموجة #${prog.currentWave}',
-                                icon: Icons.shield_rounded,
-                                colors: const [
-                                  Color(0xFFDC2626),
-                                  Color(0xFF991B1B)
-                                ],
-                                onTap: () {
-                                  SoundService.instance.playSfx('sfx_click.wav');
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          BattleScreen(wave: prog.currentWave),
+                          children: List.generate(4, (i) {
+                            final chest =
+                                i < prog.chests.length ? prog.chests[i] : null;
+                            return Expanded(
+                              child: GestureDetector(
+                                onTap:
+                                    chest != null ? () => _openChest(chest) : null,
+                                child: Container(
+                                  height: 64,
+                                  margin:
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  decoration: BoxDecoration(
+                                    color: chest != null
+                                        ? chest.color.withValues(alpha: 0.25)
+                                        : Colors.black.withValues(alpha: 0.45),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: chest != null
+                                          ? chest.color
+                                          : Colors.white12,
+                                      width: chest != null ? 1.8 : 1,
                                     ),
-                                  );
-                                },
+                                  ),
+                                  child: chest != null
+                                      ? Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(Icons.inventory_2_rounded,
+                                                color: chest.color, size: 24),
+                                            Text(
+                                              'افتح الآن',
+                                              style: TextStyle(
+                                                color: chest.color,
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : const Center(
+                                          child: Text(
+                                            'صندوق فارغ',
+                                            style: TextStyle(
+                                                color: Colors.white30,
+                                                fontSize: 10),
+                                          ),
+                                        ),
+                                ),
                               ),
-                            ),
-                          ],
+                            );
+                          }),
                         ),
                       ),
 
                       const SizedBox(height: 12),
 
-                      // Bottom Navigation Bar: Upgrades, Characters, Kingdoms
+                      // Primary Heroic BATTLE Button
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        child: GestureDetector(
+                          onTap: () {
+                            SoundService.instance.playSfx('sfx_click.wav');
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) => const BattleScreen()),
+                            );
+                          },
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+                              ),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: const Color(0xFFFEF08A), width: 2.2),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFFF59E0B)
+                                      .withValues(alpha: 0.5),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
+                            ),
+                            child: const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.sports_martial_arts_rounded,
+                                    color: Colors.black, size: 30),
+                                SizedBox(width: 10),
+                                Text(
+                                  'معركة الساحة الآن!',
+                                  style: TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      // Bottom Nav: Deck & Cards, Upgrades, Arenas
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                         child: Row(
                           children: [
                             _navBtn(
-                              label: 'تطوير القلعة',
+                              label: 'التشكيلة والأبطال',
+                              icon: Icons.style_rounded,
+                              color: const Color(0xFFC084FC),
+                              onTap: () {
+                                SoundService.instance.playSfx('sfx_click.wav');
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                      builder: (_) => const CharactersScreen()),
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 10),
+                            _navBtn(
+                              label: 'تطوير المملكة',
                               icon: Icons.upgrade_rounded,
                               color: const Color(0xFFFBBF24),
                               onTap: () {
@@ -328,21 +485,7 @@ class _HomeScreenState extends State<HomeScreen>
                             ),
                             const SizedBox(width: 10),
                             _navBtn(
-                              label: 'الأبطال',
-                              icon: Icons.style_rounded,
-                              color: const Color(0xFFC084FC),
-                              onTap: () {
-                                SoundService.instance.playSfx('sfx_click.wav');
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                      builder: (_) =>
-                                          const CharactersScreen()),
-                                );
-                              },
-                            ),
-                            const SizedBox(width: 10),
-                            _navBtn(
-                              label: 'الممالك',
+                              label: 'الساحات',
                               icon: Icons.public_rounded,
                               color: const Color(0xFF34D399),
                               onTap: () {
@@ -372,7 +515,7 @@ class _HomeScreenState extends State<HomeScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.62),
+          color: Colors.black.withValues(alpha: 0.65),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: color.withValues(alpha: 0.55)),
         ),
@@ -384,46 +527,6 @@ class _HomeScreenState extends State<HomeScreen>
             Text(text,
                 style: TextStyle(
                     color: color, fontWeight: FontWeight.w900, fontSize: 13.5)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _primaryCta({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required List<Color> colors,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: colors),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFFBBF24), width: 1.8),
-          boxShadow: [
-            BoxShadow(
-              color: colors.first.withValues(alpha: 0.45),
-              blurRadius: 14,
-              offset: const Offset(0, 5),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: Colors.white, size: 28),
-            const SizedBox(height: 4),
-            Text(title,
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w900)),
-            Text(subtitle,
-                style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
           ],
         ),
       ),
@@ -453,7 +556,7 @@ class _HomeScreenState extends State<HomeScreen>
               Text(label,
                   style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.bold)),
             ],
           ),

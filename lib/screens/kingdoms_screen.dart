@@ -18,7 +18,7 @@ class KingdomsScreen extends StatelessWidget {
             appBar: AppBar(
               backgroundColor: const Color(0xFF13203A),
               foregroundColor: Colors.white,
-              title: const Text('الممالك والبيئات',
+              title: const Text('ساحات القتال والممالك',
                   style: TextStyle(fontWeight: FontWeight.w900)),
             ),
             body: ListView.separated(
@@ -38,7 +38,7 @@ class KingdomsScreen extends StatelessWidget {
                         }
                       : null,
                   child: Container(
-                    height: 118,
+                    height: 122,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
@@ -53,15 +53,15 @@ class KingdomsScreen extends StatelessWidget {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          Image.asset(k.bgAsset, fit: BoxFit.cover),
+                          Image.asset(k.arenaMapAsset, fit: BoxFit.cover),
                           Container(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 begin: Alignment.centerRight,
                                 end: Alignment.centerLeft,
                                 colors: [
-                                  Colors.black.withValues(alpha: 0.85),
-                                  Colors.black.withValues(alpha: 0.35),
+                                  Colors.black.withValues(alpha: 0.86),
+                                  Colors.black.withValues(alpha: 0.32),
                                 ],
                               ),
                             ),
@@ -77,10 +77,10 @@ class KingdomsScreen extends StatelessWidget {
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Text(
-                                        k.nameAr,
+                                        'الساحة ${k.id} — ${k.nameAr}',
                                         style: const TextStyle(
                                             color: Colors.white,
-                                            fontSize: 18,
+                                            fontSize: 17,
                                             fontWeight: FontWeight.w900),
                                       ),
                                       const SizedBox(height: 4),
@@ -88,15 +88,15 @@ class KingdomsScreen extends StatelessWidget {
                                         k.subtitleAr,
                                         style: const TextStyle(
                                             color: Colors.white70,
-                                            fontSize: 12.5),
+                                            fontSize: 12),
                                       ),
                                       const SizedBox(height: 6),
                                       Text(
                                         unlocked
                                             ? (selected
-                                                ? 'المملكة النشطة حاليًا'
-                                                : 'اضغط للانتقال إلى هذه المملكة')
-                                            : 'تُفتح عند مستوى القلعة ${k.requiredCastleLevel} أو الموجة ${k.requiredWave}',
+                                                ? 'الساحة النشطة حاليًا'
+                                                : 'اضغط للقتال في هذه الساحة')
+                                            : 'تُفتح عند ${k.requiredTrophies} كأس (لديك ${prog.trophies})',
                                         style: TextStyle(
                                           color: selected
                                               ? const Color(0xFFFBBF24)
@@ -114,7 +114,7 @@ class KingdomsScreen extends StatelessWidget {
                                   selected
                                       ? Icons.check_circle_rounded
                                       : (unlocked
-                                          ? Icons.castle_rounded
+                                          ? Icons.sports_martial_arts_rounded
                                           : Icons.lock_rounded),
                                   color: selected
                                       ? const Color(0xFFFBBF24)

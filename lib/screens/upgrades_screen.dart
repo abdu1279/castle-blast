@@ -16,7 +16,7 @@ class _UpgradesScreenState extends State<UpgradesScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this);
+    _tabs = TabController(length: 2, vsync: this);
   }
 
   @override
@@ -34,16 +34,18 @@ class _UpgradesScreenState extends State<UpgradesScreen>
         return Directionality(
           textDirection: TextDirection.rtl,
           child: Scaffold(
-            backgroundColor: const Color(0xFF0C1425),
+            backgroundColor: const Color(0xFF0A1120),
             appBar: AppBar(
               backgroundColor: const Color(0xFF13203A),
               foregroundColor: Colors.white,
-              title: const Text('تطوير القلعة',
+              title: const Text('تطوير المملكة والقلعة',
                   style: TextStyle(fontWeight: FontWeight.w900)),
               actions: [
                 Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(18),
@@ -55,7 +57,7 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                           color: Color(0xFFFBBF24), size: 18),
                       const SizedBox(width: 5),
                       Text(
-                        '${prog.coins}',
+                        '${prog.gold}',
                         style: const TextStyle(
                             color: Color(0xFFFBBF24),
                             fontWeight: FontWeight.w900),
@@ -70,17 +72,17 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                 labelColor: const Color(0xFFFBBF24),
                 unselectedLabelColor: Colors.white60,
                 tabs: const [
-                  Tab(icon: Icon(Icons.shield), text: 'الدفاع'),
-                  Tab(icon: Icon(Icons.whatshot), text: 'الهجوم'),
-                  Tab(icon: Icon(Icons.trending_up), text: 'مضاعفات الدخل'),
+                  Tab(icon: Icon(Icons.castle_rounded), text: 'القلعة والقتال'),
+                  Tab(
+                      icon: Icon(Icons.trending_up_rounded),
+                      text: 'مضاعفات الذهب'),
                 ],
               ),
             ),
             body: TabBarView(
               controller: _tabs,
               children: [
-                _buildUpgradeList(prog, UpgradeCategory.defense),
-                _buildUpgradeList(prog, UpgradeCategory.attack),
+                _buildUpgradesList(prog),
                 _buildMultipliersTab(prog),
               ],
             ),
@@ -90,18 +92,17 @@ class _UpgradesScreenState extends State<UpgradesScreen>
     );
   }
 
-  Widget _buildUpgradeList(PlayerProgress prog, UpgradeCategory cat) {
-    final list = kUpgrades.where((u) => u.category == cat).toList();
+  Widget _buildUpgradesList(PlayerProgress prog) {
     return ListView.separated(
       padding: const EdgeInsets.all(14),
-      itemCount: list.length,
+      itemCount: kKingdomUpgrades.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (_, i) {
-        final u = list[i];
+        final u = kKingdomUpgrades[i];
         final lvl = prog.getUpgradeLevel(u.id);
         final isMax = lvl >= u.maxLevel;
         final cost = u.costForLevel(lvl);
-        final canAfford = prog.coins >= cost && !isMax;
+        final canAfford = prog.gold >= cost && !isMax;
         final curVal = u.valueAt(lvl);
         final nextVal = u.valueAt(lvl + 1);
         final curStr = curVal == curVal.roundToDouble()
@@ -110,6 +111,9 @@ class _UpgradesScreenState extends State<UpgradesScreen>
         final nextStr = nextVal == nextVal.roundToDouble()
             ? '${nextVal.round()}'
             : nextVal.toStringAsFixed(2);
+        final accent = u.category == UpgradeCategory.castle
+            ? const Color(0xFF38BDF8)
+            : const Color(0xFFF59E0B);
 
         return Container(
           padding: const EdgeInsets.all(14),
@@ -118,7 +122,7 @@ class _UpgradesScreenState extends State<UpgradesScreen>
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: canAfford
-                  ? const Color(0xFFFBBF24).withValues(alpha: 0.7)
+                  ? const Color(0xFFFBBF24).withValues(alpha: 0.75)
                   : Colors.white12,
             ),
           ),
@@ -128,16 +132,10 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: (cat == UpgradeCategory.defense
-                          ? const Color(0xFF22C55E)
-                          : const Color(0xFFEF4444))
-                      .withValues(alpha: 0.2),
+                  color: accent.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(u.icon,
-                    color: cat == UpgradeCategory.defense
-                        ? const Color(0xFF4ADE80)
-                        : const Color(0xFFF87171)),
+                child: Icon(u.icon, color: accent),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -152,9 +150,8 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15)),
                         const SizedBox(width: 6),
-                        Text('المستوى $lvl/${u.maxLevel}',
-                            style: const TextStyle(
-                                color: Color(0xFF38BDF8), fontSize: 11.5)),
+                        Text('Lv.$lvl/${u.maxLevel}',
+                            style: TextStyle(color: accent, fontSize: 11.5)),
                       ],
                     ),
                     const SizedBox(height: 3),
@@ -164,7 +161,7 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                     const SizedBox(height: 4),
                     Text(
                       isMax
-                          ? 'القيمة الحالية: $curStr ${u.unitAr} (الحد الأقصى)'
+                          ? '$curStr ${u.unitAr} (الحد الأقصى)'
                           : '$curStr ${u.unitAr}  ←  $nextStr ${u.unitAr}',
                       style: const TextStyle(
                           color: Color(0xFF4ADE80),
@@ -189,7 +186,7 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                       borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: canAfford
-                    ? () => StorageService.instance.purchaseUpgrade(u)
+                    ? () => StorageService.instance.purchaseKingdomUpgrade(u)
                     : null,
                 child: Text(
                   isMax ? 'مكتمل' : '$cost',
@@ -204,7 +201,7 @@ class _UpgradesScreenState extends State<UpgradesScreen>
   }
 
   Widget _buildMultipliersTab(PlayerProgress prog) {
-    final next = prog.nextMultiplierTier;
+    final next = prog.nextMultiplier;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -223,7 +220,7 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                   color: Color(0xFFFBBF24), size: 42),
               const SizedBox(height: 6),
               Text(
-                'مضاعف الدخل الحالي: ×${prog.incomeMultiplier}',
+                'مضاعف ذهب المعارك: ×${prog.goldMultiplier}',
                 style: const TextStyle(
                     color: Colors.white,
                     fontSize: 20,
@@ -231,7 +228,7 @@ class _UpgradesScreenState extends State<UpgradesScreen>
               ),
               const SizedBox(height: 6),
               const Text(
-                'يضاعف جميع العملات الذهبية التي تكسبها من لغز Block Blast ومعارك الدفاع والمكافآت اليومية بشكل دائم!',
+                'يضاعف جميع العملات الذهبية التي تكسبها من معارك الساحة وصناديق الكنز والمكافآت اليومية بشكل دائم!',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
@@ -241,14 +238,14 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                   width: double.infinity,
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: prog.coins >= next.cost
+                      backgroundColor: prog.gold >= next.cost
                           ? const Color(0xFFFBBF24)
                           : const Color(0xFF283548),
                       foregroundColor:
-                          prog.coins >= next.cost ? Colors.black : Colors.white54,
+                          prog.gold >= next.cost ? Colors.black : Colors.white54,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
-                    onPressed: prog.coins >= next.cost
+                    onPressed: prog.gold >= next.cost
                         ? () => StorageService.instance.purchaseNextMultiplier()
                         : null,
                     icon: const Icon(Icons.upgrade_rounded),
@@ -260,14 +257,14 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                   ),
                 )
               else
-                const Text('وصلت إلى أقصى مضاعف دخل!',
+                const Text('وصلت إلى أقصى مضاعف ذهب!',
                     style: TextStyle(
                         color: Color(0xFF4ADE80), fontWeight: FontWeight.bold)),
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        ...kMultiplierTiers.map((t) {
+        const SizedBox(height: 14),
+        ...kGoldMultipliers.map((t) {
           final owned = prog.multiplierTier >= t.tier;
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
@@ -298,7 +295,9 @@ class _UpgradesScreenState extends State<UpgradesScreen>
                 Text(
                   owned ? 'مفعّل' : '${t.cost} ذهب',
                   style: TextStyle(
-                    color: owned ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
+                    color: owned
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFFFBBF24),
                     fontWeight: FontWeight.bold,
                   ),
                 ),
